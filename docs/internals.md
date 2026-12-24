@@ -3,7 +3,7 @@
 Details split off from `CLAUDE.md`: the options panel, magnet, face moves, step shows and the look.
 The options panel and the kiosk code are in `clock.html`, everything else in `clock.js` (the stage
 and the card: `docs/hacs.md`).
-The scenes and easter eggs are in `docs/shows.md`.
+The scenes are in `docs/shows.md`.
 
 ## Options panel
 

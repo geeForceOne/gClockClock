@@ -250,13 +250,19 @@ const CSS = String.raw`
     box-shadow: 0 0 calc(var(--t) * 1.2) calc(var(--t) * 0.5) var(--blade), 0 0 calc(var(--t) * 3) var(--blade);
   }
   .egg-may4 .hand:not(.trail, .code, .saber, .stick).tucked::before, .egg-may4 .hand:not(.trail, .code, .saber, .stick).tucked::after { display: none; }
-  /* Christmas: candy-cane hands; snow falls (.snow) and piles up in the faces (--pile grows all day) */
+  /* Christmas: candy-cane hands; snow falls (.snow), settles on top of the hands (.pile, one per
+     hand) and slips off in clumps (.clump) when a hand moves */
   .egg-christmas .hand:not(.trail, .code, .saber, .stick) {
     background: repeating-linear-gradient(-50deg, #e3262e 0 calc(var(--t) * 0.8), #fff 0 calc(var(--t) * 1.6));
   }
-  .egg-christmas .face { background: linear-gradient(to top, #eef4ff var(--pile, 4%), var(--face) var(--pile, 4%)); }
+  .pile { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 2; }
+  .pile path { fill: #fff; }
+  .pile .shade { fill: #b3c9ec; } /* sets it off from the white stripes */
   .snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
   .snow i { position: absolute; top: -3cqh; border-radius: 50%; background: #fff; animation: fall linear infinite; }
+  .snow i.settling { left: 0; top: 0; animation: none; }
+  .clump { position: absolute; left: 0; top: 0; border-radius: 35% 65% 55% 45% / 60% 75% 25% 40%; background: #f6f9ff; }
+  .clump:nth-child(even) { border-radius: 65% 35% 40% 60% / 80% 50% 45% 25%; }
   @keyframes fall {
     25% { transform: translate(1.2cqw, 27cqh); }
     50% { transform: translate(-0.8cqw, 54cqh); }
@@ -498,7 +504,7 @@ function gClockClock(stage, options = {}) {
 
   // Turn both hands of a clock to the given angles (degrees, 0 = right).
   function turnTo(clock, hourTarget, minuteTarget, { path, duration, ease, delay }) {
-    const next = PATHS[path].next;
+    const next = PATHS[path].next, was = [clock.hourDeg, clock.minuteDeg];
     clock.hourDeg = next(clock.hourDeg, hourTarget, 1);
     clock.minuteDeg = next(clock.minuteDeg, minuteTarget, -1);
     const transition = `transform ${duration}s ${ease} ${delay}s, opacity 2s ease ${delay}s, ` +
@@ -506,6 +512,8 @@ function gClockClock(stage, options = {}) {
     clock.hour.style.transition = clock.minute.style.transition = transition;
     clock.hour.style.transform = `rotate(${clock.hourDeg}deg)`;
     clock.minute.style.transform = `rotate(${clock.minuteDeg}deg)`;
+    if (clock.hourDeg !== was[0]) shakeSnow(clock.hour, delay, duration);
+    if (clock.minuteDeg !== was[1]) shakeSnow(clock.minute, delay, duration);
   }
 
   // Real: the face becomes a real clock for a moment. Hour lines fade in and the hands turn to
@@ -530,7 +538,10 @@ function gClockClock(stage, options = {}) {
 
   // Play the selected face move on a clock, starting after delay seconds.
   function moveFace(clock, delay) {
-    FACES[active.faces].play?.(clock, delay);
+    const { play } = FACES[active.faces];
+    if (!play) return;
+    play(clock, delay);
+    for (const hand of [clock.hour, clock.minute]) shakeSnow(hand, delay, settings.duration);
   }
 
   // ---- billiard ----
@@ -835,6 +846,9 @@ function gClockClock(stage, options = {}) {
   let magnetGen = 0;
   function retractHands() {
     ++magnetGen; // cancels pending snaps
+    for (const [hand, pile] of piles) { // Christmas: a stretched hand pulls back from under its snow
+      if (pile.ledge.reaching) shakeSnow(hand, 0, settings.duration + maxDelay());
+    }
     for (const clock of digits.flat()) {
       clock.hour.classList.remove('tucked', 'reach', 'linked', 'end');
       clock.minute.classList.remove('tucked', 'reach', 'linked', 'end');
@@ -2157,6 +2171,7 @@ function gClockClock(stage, options = {}) {
     const gen = ++showGen;
     const clocks = digits.flat();
     clocks.forEach(c => { // stop Real face moves
+      for (const hand of [c.hour, c.minute]) shakeSnow(hand, 0, 0);
       c.realGen++;
       c.face.classList.remove('dial');
       c.face.classList.toggle('blank', isBlank(c.pose));
@@ -2251,7 +2266,7 @@ function gClockClock(stage, options = {}) {
     may4: { on: d => onDay(d, 5, 4), start: lightSabers },
     muertos: { on: d => onDay(d, 11, 1, 2) },
     newyear: { on: d => onDay(d, 12, 31) }, // the countdown: countdown() from tick()
-    christmas: { on: d => onDay(d, 12, 24, 25, 26), start: letItSnow, stop: () => stage.querySelector('.snow')?.remove() },
+    christmas: { on: d => onDay(d, 12, 24, 25, 26), start: letItSnow, stop: clearSnow },
     valentine: { on: d => onDay(d, 2, 14) },
     aprilfools: { on: d => onDay(d, 4, 1) }, // the joke: aprilFool() from tick()
   };
@@ -2270,10 +2285,7 @@ function gClockClock(stage, options = {}) {
         EGGS[egg].start?.(now);
       }
     }
-    if (egg === 'christmas') { // the snow in the faces piles up during the day
-      const day = (now.getHours() * 60 + now.getMinutes()) / 1440;
-      stage.style.setProperty('--pile', (4 + 10 * day).toFixed(1) + '%');
-    }
+    if (egg === 'christmas') settleSnow();
   }
 
   // Random numbers that are the same all day (mulberry32 seeded with the date), so a reload keeps them.
@@ -2298,7 +2310,7 @@ function gClockClock(stage, options = {}) {
   function letItSnow() {
     const snow = document.createElement('div');
     snow.className = 'snow';
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 30; i++) {
       const flake = document.createElement('i');
       const size = rand(2, 5), fall = rand(9, 16);
       Object.assign(flake.style, {
@@ -2308,6 +2320,176 @@ function gClockClock(stage, options = {}) {
       snow.append(flake);
     }
     stage.append(snow);
+  }
+
+  function clearSnow() {
+    stage.querySelector('.snow')?.remove();
+    for (const pile of piles.values()) pile.el.remove();
+    piles.clear();
+  }
+
+  // Christmas: more flakes fall onto the hands and stay there.
+  const piles = new Map();   // hand -> { el, path, shade, h }: h is the depth of the snow at PILE_POINTS
+                             // spots along its ledge (left to right), in hand thicknesses
+  const shaking = new Map(); // hand -> until when (ms) it moves, so nothing settles on it
+  const PILE_POINTS = 25;
+  const FLAKES_PER_SECOND = 6;
+  let snowSizes = null; // { left, top, s, face, t } in px, measured every second by settleSnow()
+
+  // Where snow can lie on a hand at rest: { clock, hand, y, from, to, roundFrom, roundTo, most }, in px
+  // from the clock's center, or null. A hand pointing sideways has a ledge along its top; of a hand
+  // pointing up or down only the top end counts, unless another hand goes on from there.
+  function ledge(clock, hand) {
+    if (isBlank(clock.pose)) return null;
+    const { s, face, t } = snowSizes;
+    const angles = poseAngles(clock.pose), i = hand === clock.hour ? 0 : 1;
+    const deg = angles[i], other = angles[1 - i];
+    if (deg % 90 || (i === 0 && deg === other)) return null; // two hands in one place: the minute hand has it
+    const tip = face * (i ? 0.48 : 0.425);
+    // does the neighbor in that direction have a hand pointing back at this clock?
+    const meets = d => {
+      const n = grid[clock.y + DIRS[d][1]]?.[clock.x + DIRS[d][0]];
+      return !!n && !isBlank(n.pose) && poseAngles(n.pose).includes(mod(d + 180, 360));
+    };
+    const at = { clock, hand, y: -t / 2, roundFrom: true, roundTo: true, most: 1 };
+    if (deg === 270) return meets(270) ? null : { ...at, y: -tip, from: -t / 2, to: t / 2, most: 0.7 };
+    const covered = other === 270 || (settings.magnet === 'on' && meets(270)); // a hand stands on the center
+    if (deg === 90) return covered || other === 0 || other === 180 ? null : { ...at, from: -t / 2, to: t / 2, most: 0.7 };
+    const joined = settings.magnet === 'on' && meets(deg); // one bar with the neighbor's hand
+    const reaching = !joined && hand.classList.contains('reach'); // stretched to the neighbor's center
+    const through = other === mod(deg + 180, 360);         // one bar with the clock's other hand
+    const inner = covered ? t / 2 : through ? 0 : -t / 2, outer = joined ? s / 2 + 1 : reaching ? s - t / 2 : tip;
+    const straight = joined || reaching;
+    return deg === 0
+      ? { ...at, from: inner, to: outer, roundFrom: !covered && !through, roundTo: !straight, reaching }
+      : { ...at, from: -outer, to: -inner, roundFrom: !straight, roundTo: !covered && !through, reaching };
+  }
+  const ledges = () => digits.flat().flatMap(c => [ledge(c, c.hour), ledge(c, c.minute)]).filter(Boolean);
+  const canSettle = hand => Date.now() >= Math.max(shaking.get(hand) ?? 0, holdUntil);
+  // A clock's center on the stage.
+  const centerOf = ({ x, y }) => [snowSizes.left + (x + 0.5) * snowSizes.s, snowSizes.top + (y + 0.5) * snowSizes.s];
+
+  // Every second (checkEgg()): send some flakes on their way to a hand.
+  function settleSnow() {
+    const layer = stage.querySelector('.snow');
+    if (!layer || document.hidden || !root.offsetWidth || Date.now() < holdUntil) return;
+    const { left, top } = box(root), { face, hour } = digits[0][0];
+    snowSizes = { left, top, s: cellSize(), face: face.offsetWidth, t: hour.offsetHeight };
+    const all = ledges();
+    // a hand that kept still but is no ledge anymore (the clock's other hand now stands on it)
+    for (const hand of piles.keys()) if (canSettle(hand) && !all.some(l => l.hand === hand)) dropSnow(hand);
+    const free = all.filter(l => canSettle(l.hand));
+    if (!free.length || layer.querySelectorAll('.settling').length > 90) return;
+    const total = free.reduce((sum, l) => sum + l.to - l.from, 0), height = stage.clientHeight;
+    for (let n = 0; n < FLAKES_PER_SECOND; n++) {
+      let pick = Math.random() * total; // every bit of ledge gets as much snow
+      const l = free.find(l => (pick -= l.to - l.from) < 0) ?? free[0];
+      const [cx, cy] = centerOf(l.clock);
+      const x = cx + rand(l.from, l.to), y = cy + l.y;
+      const size = rand(2, 5), speed = height / rand(9, 14); // px/s
+      // drifts from side to side, slowly however far it falls
+      const drift = rand(-0.01, 0.01) * stage.clientWidth, wave = rand(0.6, 0.9) * height;
+      const steps = Math.max(4, Math.ceil((y + 10) / height * 24));
+      const frames = Array.from({ length: steps + 1 }, (_, k) => {
+        const py = lerp(-10, y, k / steps);
+        const px = x + drift * Math.sin((y - py) / wave * 2 * Math.PI);
+        return { transform: `translate(${(px - size / 2).toFixed(1)}px, ${(py - size / 2).toFixed(1)}px)` };
+      });
+      const flake = document.createElement('i');
+      flake.className = 'settling';
+      Object.assign(flake.style, { width: size + 'px', height: size + 'px', opacity: rand(0.6, 0.95) });
+      layer.append(flake);
+      flake.animate(frames, { duration: (y + 10) / speed * 1000, delay: rand(0, 1000), fill: 'both' }).onfinish = () => {
+        if (!flake.isConnected) return;
+        if (canSettle(l.hand) && ledge(l.clock, l.hand)) {
+          addSnow(x, y);
+          flake.remove();
+        } else { // the hand is moving: fall on past it
+          const end = height + 10;
+          flake.animate([frames.at(-1), { transform: `translate(${x - size / 2}px, ${end}px)` }],
+            { duration: (end - y) / speed * 1000, fill: 'both' }).onfinish = () => flake.remove();
+        }
+      };
+    }
+  }
+
+  // A flake landed at x, y on the stage: a small mound on every ledge there, so the snow runs on over
+  // joined hands. The deeper the snow, the less it adds.
+  function addSnow(x, y) {
+    const { t, face } = snowSizes, reach = 0.9 * t, size = rand(0.25, 0.45);
+    for (const l of ledges()) {
+      const [cx, cy] = centerOf(l.clock);
+      if (Math.abs(cy + l.y - y) > 1 || x < cx + l.from - 2 * reach || x > cx + l.to + 2 * reach || !canSettle(l.hand)) continue;
+      let pile = piles.get(l.hand);
+      if (!pile) {
+        const el = svgEl('svg', { class: 'pile', viewBox: '-50 -50 100 100' }, l.clock.face);
+        pile = { el, path: svgEl('path', {}, el), shade: svgEl('path', { class: 'shade' }, el), h: Array(PILE_POINTS).fill(0) };
+        piles.set(l.hand, pile);
+      }
+      const top = [], middle = [], bottom = [], unit = 100 / face;
+      for (let j = 0; j < PILE_POINTS; j++) {
+        const px = lerp(l.from, l.to, j / (PILE_POINTS - 1));
+        // how far into a round end: 0 at the very end, 1 where the hand is straight
+        const end = Math.min(l.roundFrom ? (px - l.from) / (t / 2) : 1, l.roundTo ? (l.to - px) / (t / 2) : 1, 1);
+        const round = Math.sqrt(Math.max(0, 1 - (1 - end) ** 2));
+        const most = l.most * round * (0.85 + 0.15 * Math.sin((cx + px) / t * 1.1)); // a bit uneven when full
+        if (most > 0.01) pile.h[j] += size * Math.exp(-(((cx + px - x) / reach) ** 2)) * Math.max(0, 1 - pile.h[j] / most);
+        const base = l.y + (1 - round) * t / 2, h = pile.h[j] * t;
+        const point = py => `${(px * unit).toFixed(2)} ${(py * unit).toFixed(2)}`;
+        top.push(point(base - h));
+        middle.push(point(base - h * 0.3));
+        bottom.unshift(point(base));
+      }
+      pile.path.setAttribute('d', `M${top.join('L')}L${bottom.join('L')}Z`);
+      pile.shade.setAttribute('d', `M${middle.join('L')}L${bottom.join('L')}Z`);
+      pile.ledge = l;
+    }
+  }
+
+  // The hand starts to move in delay seconds, for duration seconds: its snow slips off.
+  function shakeSnow(hand, delay, duration) {
+    if (egg !== 'christmas') return;
+    shaking.set(hand, Math.max(shaking.get(hand) ?? 0, Date.now() + (delay + duration) * 1000));
+    if (piles.has(hand)) setTimeout(() => dropSnow(hand), delay * 1000 + 250);
+  }
+
+  // The snow breaks into clumps that slide along the hand toward its tip and fall off the stage. Each
+  // is one transform animation (cheap on the Pi), its path worked out here.
+  function dropSnow(hand) {
+    const layer = stage.querySelector('.snow'), pile = piles.get(hand);
+    if (!layer || !pile) return;
+    piles.delete(hand);
+    pile.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => pile.el.remove();
+    if (!root.offsetWidth || document.hidden) return;
+    const { t, s } = snowSizes, l = pile.ledge, [cx, cy] = centerOf(l.clock), height = stage.clientHeight;
+    const gravity = 2 * height / 1.7 ** 2; // px/s²: the whole height in 1.7 s
+    const small = l.to - l.from < 2 * t; // the top end of a hand: one clump
+    for (const spot of small ? [0.5] : [0.15, 0.4, 0.62, 0.86]) {
+      const depth = pile.h[Math.round(spot * (PILE_POINTS - 1))];
+      if (depth < 0.12) continue;
+      const w = t * rand(0.7, 1.5) * (small ? 0.7 : 1), h = Math.max(depth * t * 1.1, w * rand(0.4, 0.6));
+      const dir = small ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(l.from + l.to);
+      const slide = rand(0.15, 0.35), spin = rand(-2, 2), dt = 0.08, frames = [];
+      let x = cx + lerp(l.from, l.to, spot), y = cy + l.y - h / 2, vx = 0, vy = 0, a = 0;
+      for (let n = 0; n < 40; n++) {
+        const k = Math.min(1, n * dt / 2);
+        frames.push({ transform: `translate(${(x - w / 2).toFixed(1)}px, ${(y - h / 2).toFixed(1)}px) rotate(${a.toFixed(2)}rad) scale(${(1 - 0.4 * k).toFixed(2)})` });
+        if (y > height + w) break;
+        if (n * dt < slide) vx += dir * s * rand(0.5, 1.2) * dt; // still on the tilting hand
+        else {
+          vy += gravity * dt;
+          a += spin * dt;
+        }
+        x += vx * dt;
+        y += vy * dt;
+      }
+      const el = document.createElement('div');
+      el.className = 'clump';
+      Object.assign(el.style, { width: w + 'px', height: h + 'px' });
+      layer.append(el);
+      el.animate(frames, { duration: (frames.length - 1) * dt * 1000, delay: rand(0, 150), fill: 'both' })
+        .onfinish = () => el.remove();
+    }
   }
 
   // New Year's Eve: from 23:59:50 the middle digits count down 10…1, then at 00:00 fireworks burst

@@ -18,7 +18,7 @@ Plain HTML/CSS/JS, no build, no dependencies. Public repo (MIT).
 These are not loaded by default. Read the matching file first:
 
 - `docs/internals.md` — options panel and custom lists, magnet, face moves, step shows, look and pixel snapping.
-- `docs/shows.md` — the scenes, `settle()`/`landedOn`, easter eggs (`EGGS`).
+- `docs/shows.md` — the scenes, `settle()`/`landedOn`.
 - `docs/lively.md` — the wallpaper package, its Customize panel, `lively-setup.ps1`.
 - `docs/deploy.md` — GitHub Pages, self-update, `kiosk-setup.sh`, the Pi.
 - `docs/hacs.md` — the HA card, the stage (where shows put their layers), the Marketplace.

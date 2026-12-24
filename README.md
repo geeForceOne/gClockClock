@@ -32,6 +32,34 @@ Open `clock.html` in a browser (or the live link). The clock fills the whole win
 
 All settings can also be given in the URL, e.g. `clock.html?path=spin&hand=ffcc00&fade`.
 
+### URL options
+
+URL options override the saved settings. An invalid value is ignored and that setting keeps its
+saved or default value. Names and values are case-sensitive.
+
+| Option | Values |
+| --- | --- |
+| `path` | `original`, `shortest`, `clockwise`, `opposite`, `spin`, `random` |
+| `easing` | `easeOut`, `easeInOut`, `overshoot`, `linear`, `random` |
+| `wave` | `off`, `leftRight`, `diagonal`, `digits`, `random` |
+| `magnet` | `off`, `on` |
+| `faces` | `off`, `pulse`, `flip`, `wobble`, `real`, `mix`, `random` |
+| `duration` | seconds, a whole number from 2 to 16 |
+| `face`, `hand`, `rim` | colors as 6-digit hex, with or without `#` (`ff8800`) |
+| `clear`, `fade` | on when given alone or as `1`/`true`; `0`/`false` turns them off |
+| `gap` | spacing in px, an even number from 0 to 24 |
+| `crazy` | `off`, `minute` (every minute), `some` (every 10–20 min), `hourly` (every 40–60 min) |
+| `show` | `rain`, `ripple`, `scissors`, `chaos`, `billiard`, `saber`, `tron`, `tron2`, `matrix`, `bougainvillea`, `plate`, `home`, `random`, `randomLow` (only the lighter shows, for small devices) |
+
+The page also takes `transparent` (no background) and `wallpaper` (clicking the first clock doesn't
+open the options).
+
+Everything random, with a show every 10–20 minutes:
+
+```
+clock.html?path=random&easing=random&wave=random&faces=random&magnet=off&crazy=some&show=random
+```
+
 ## Home Assistant dashboard
 
 The clock as a card on a [Home Assistant](https://www.home-assistant.io/) dashboard.
